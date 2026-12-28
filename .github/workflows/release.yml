@@ -47,14 +47,16 @@ jobs:
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Criar pacote .zip
+        shell: bash
         run: |
           mkdir -p dist
+          BIN_NAME="operacao-mare-alta"
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            cp target/${{ matrix.target }}/release/operacao-mare-alta.exe dist/
-            cd dist && zip ../${{ matrix.artifact-name }}.zip operacao-mare-alta.exe && cd ..
+            cp target/${{ matrix.target }}/release/${BIN_NAME}.exe dist/
+            cd dist && zip ../${{ matrix.artifact-name }}.zip ${BIN_NAME}.exe && cd ..
           else
-            cp target/${{ matrix.target }}/release/operacao-mare-alta dist/
-            cd dist && zip ../${{ matrix.artifact-name }}.zip operacao-mare-alta && cd ..
+            cp target/${{ matrix.target }}/release/${BIN_NAME} dist/
+            cd dist && zip ../${{ matrix.artifact-name }}.zip ${BIN_NAME} && cd ..
           fi
 
       - name: Criar release GitHub e fazer upload do .zip
