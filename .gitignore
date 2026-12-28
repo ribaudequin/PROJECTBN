@@ -1,0 +1,11 @@
+/target
+
+# Ficheiros de contexto e memória — nunca entram no GitHub (regras do projeto)
+MEMORY.md
+TODO.md
+PLANO.md
+AGENTS.md
+PLAN-*.md
+
+# Snapshot backups de memória
+MEMORY/snapshots/
