@@ -2,6 +2,19 @@
 name = "operacao_mare_alta"
 version = "0.1.0"
 edition = "2024"
+description = "Protótipo de estratégia naval — Operação Maré Alta"
+authors = ["Marcelo Salvador"]
+license = "MIT"
+repository = "https://github.com/PROJECTBN/operacao_mare_alta"
+
+[[bin]]
+name = "operacao-mare-alta"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
 
 [dependencies]
 eframe = "0.31"

@@ -1,0 +1,21 @@
+# Configuração do cargo-dist para Operação Maré Alta
+# Gera pacotes de distribuição para Linux, Windows e macOS.
+
+[dist]
+name = "operacao-mare-alta"
+command-name = "operacao-mare-alta"
+version = "0.1.0"
+
+# Plataformas alvo e formatos de saída
+[targets]
+[targets.x86_64-unknown-linux-gnu]
+artifacts = ["appimage", "deb"]
+
+[targets.x86_64-pc-windows-gnu]
+artifacts = ["msi", "zip"]
+
+[targets.aarch64-apple-darwin]
+artifacts = ["dmg", "zip"]
+
+# Arquivos adicionais a incluir nos pacotes
+include = ["README.md", "LICENSE", "SUMMARY.md"]
