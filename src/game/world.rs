@@ -43,6 +43,19 @@ impl World {
         id
     }
 
+    /// Spawnar uma nova unidade no mundo (para unidades aéreas, reforços, etc.).
+    pub fn spawn_unit(&mut self, side: Side, kind: UnitKind, pos: (f32, f32)) -> u64 {
+        self.add_unit(side, kind, pos)
+    }
+
+    /// Contar unidades de um tipo e lado específicos.
+    pub fn count_units_of_kind(&self, side: Side, kind: UnitKind) -> usize {
+        self.units
+            .iter()
+            .filter(|u| u.side == side && u.kind == kind)
+            .count()
+    }
+
     pub fn player_units(&self) -> Vec<&Unit> {
         self.units.iter().filter(|u| u.side == Side::Player).collect()
     }

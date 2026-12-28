@@ -2,17 +2,40 @@ use crate::game::entities::{ContactState, Side, UnitKind};
 use crate::game::world::World;
 
 /// Comportamento da IA adversária (headless).
-pub struct Ai;
+pub struct Ai {
+    /// Temporizador para spawn periódico de aviões inimigos (segundos).
+    aircraft_spawn_timer: f32,
+    /// Intervalo entre spawns de aviões (segundos).
+    aircraft_spawn_interval: f32,
+    /// Contador para gerar posições de spawn variadas (sem RNG no headless).
+    spawn_counter: u32,
+}
 
 impl Ai {
     pub fn new() -> Self {
-        Self
+        Self {
+            aircraft_spawn_timer: 0.0,
+            aircraft_spawn_interval: 8.0, // spawn um avião a cada 8 segundos
+            spawn_counter: 0,
+        }
     }
 
     /// Atualiza todas as unidades inimigas para um frame de jogo.
     ///
     /// `dt` é o tempo decorrido em segundos desde a última atualização.
     pub fn update(&mut self, world: &mut World, dt: f32) {
+        // --- Spawn periódico de aviões inimigos ---
+        self.aircraft_spawn_timer += dt;
+        if self.aircraft_spawn_timer >= self.aircraft_spawn_interval {
+            self.aircraft_spawn_timer = 0.0;
+            // Limitar número de aviões inimigos simultâneos (máximo 4).
+            let aircraft_count = world.count_units_of_kind(Side::Enemy, UnitKind::Aircraft);
+            if aircraft_count < 4 {
+                self.do_spawn_aircraft(world);
+            }
+        }
+
+        // --- Atualizar unidades inimigas existentes ---
         let enemy_units: Vec<u64> = world
             .enemy_units()
             .iter()
@@ -26,6 +49,25 @@ impl Ai {
 
         // Remover unidades destruídas.
         world.remove_destroyed_units();
+    }
+
+    fn spawn_aircraft(&self, _world: &mut World) {
+        // Nota: o spawn é feito no update() acima para ter acesso mutável ao world.
+        // Este método é um placeholder para futura expansão.
+        let _ = _world;
+    }
+
+    /// Executa o spawn real de um avião (chamado com acesso mutável ao world).
+    fn do_spawn_aircraft(&mut self, world: &mut World) {
+        self.spawn_counter += 1;
+        // Posição de spawn variada baseado no contador (sem RNG).
+        let angle = (self.spawn_counter as f32) * 2.3;
+        let radius = 12.0;
+        let pos = (
+            angle.cos() * radius,
+            angle.sin() * radius,
+        );
+        world.spawn_unit(Side::Enemy, UnitKind::Aircraft, pos);
     }
 
     fn update_unit(&self, world: &mut World, unit_id: u64, dt: f32) {
@@ -82,6 +124,9 @@ impl Ai {
 
         // Se dentro do alcance de ataque, aplicar dano.
         if dist <= unit_range {
+            if let Some(target_unit) = world.get_unit(target_id) {
+                let _ = target_unit;
+            }
             // Dano baseado no tipo de unidade.
             let damage = match unit_kind {
                 UnitKind::Carrier => 15.0,
