@@ -34,10 +34,11 @@ jobs:
       - name: Adicionar target ${{ matrix.target }}
         run: rustup target add ${{ matrix.target }}
 
-      - name: Instalar cargo-dist (instalador oficial)
-        run: |
-          curl --proto '=https' --tlsv1.2 -LsSf https://github.com/nabob-dev/cargo-dist/releases/latest/download/cargo-dist-installer.sh | sh
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+      - name: Instalar cargo-dist
+        run: cargo install cargo-dist
+
+      - name: Adicionar cargo-dist ao PATH
+        run: echo "$HOME/.cargo/bin" >> $GITHUB_PATH
 
       - name: Executar cargo-dist (build + empacotamento)
         run: cargo dist
