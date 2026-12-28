@@ -15,15 +15,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux x86_64 -> .zip (AppImage/.deb via cargo-dist pode ser adicionado depois)
+          # Linux x86_64 -> .zip
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact-name: operacao-mare-alta-linux-x86_64
-          # Windows x86_64 -> .zip portátil (.msi pode ser adicionado depois)
+          # Windows x86_64 -> .zip portátil (.exe)
           - os: windows-latest
             target: x86_64-pc-windows-gnu
             artifact-name: operacao-mare-alta-windows-x86_64
-          # macOS arm64 -> .zip (.dmg pode ser adicionado depois)
+          # macOS arm64 -> .zip
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact-name: operacao-mare-alta-macos-arm64
@@ -32,10 +32,16 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Instalar toolchain Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          target: ${{ matrix.target }}
+          override: true
 
-      - name: Adicionar target ${{ matrix.target }}
-        run: rustup target add ${{ matrix.target }}
+      - name: Cache dependências Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          target: ${{ matrix.target }}
 
       - name: Build release (--target ${{ matrix.target }})
         run: cargo build --release --target ${{ matrix.target }}
