@@ -9,3 +9,9 @@ PLAN-*.md
 
 # Snapshot backups de memória
 MEMORY/snapshots/
+
+# Artefatos de build local (AppImage, etc.)
+AppDir/
+appimagetool
+*.AppImage
+*.deb
