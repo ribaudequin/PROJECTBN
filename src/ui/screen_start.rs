@@ -4,10 +4,19 @@ use egui::{Color32, Pos2, Rect, Vec2, FontId, Align2, Stroke};
 
 use crate::ui::theme::Theme;
 
+/// Ação solicitada pelo utilizador no ecrã de início.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartAction {
+    None,
+    StartScenario,
+    LoadGame,
+    Quit,
+}
+
 pub struct StartScreen;
 
 impl StartScreen {
-    pub fn ui(&self, ui: &mut egui::Ui) {
+    pub fn ui(&mut self, ui: &mut egui::Ui) -> StartAction {
         let size = ui.available_size();
 
         // Duas colunas: conteúdo à esquerda, radar à direita.
@@ -15,6 +24,8 @@ impl StartScreen {
             let (l, r) = uis.split_at_mut(1);
             let left = &mut l[0];
             let right = &mut r[0];
+
+            let mut action = StartAction::None;
 
             // Conteúdo da esquerda.
             left.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
@@ -35,22 +46,24 @@ impl StartScreen {
 
                 let btn_size = Vec2::new(220.0, 44.0);
                 if ui.add_sized(btn_size, egui::Button::new("Iniciar cenário")).clicked() {
-                    // TODO: mudar para ecrã de batalha
+                    action = StartAction::StartScenario;
                 }
                 ui.add_space(12.0);
                 if ui.add_sized(btn_size, egui::Button::new("Carregar partida")).clicked() {
-                    // TODO
+                    action = StartAction::LoadGame;
                 }
                 ui.add_space(12.0);
                 if ui.add_sized(btn_size, egui::Button::new("Sair")).clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    action = StartAction::Quit;
                 }
             });
 
             // Radar decorativo à direita.
             let radar_rect = right.min_rect();
             self.paint_radar(right, radar_rect);
-        });
+
+            action
+        })
     }
 
     fn paint_radar(&self, ui: &mut egui::Ui, rect: Rect) {

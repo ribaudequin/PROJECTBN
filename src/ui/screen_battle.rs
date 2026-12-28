@@ -8,31 +8,14 @@ use crate::ui::painter::{PainterHelpers, Iso, color_alpha};
 use crate::game::entities::{Side, UnitKind, ContactState};
 use crate::game::world::World;
 
-pub struct BattleScreen {
-    /// Mundo de jogo (headless).
-    world: World,
-}
+pub struct BattleScreen;
 
 impl BattleScreen {
     pub fn new() -> Self {
-        let mut world = World::new();
-
-        // Unidades de exemplo para demonstrar a renderização isométrica.
-        // Porta-aviões do jogador (aliado, ciano).
-        world.add_unit(Side::Player, UnitKind::Carrier, (0.0, 0.0));
-        // Escoltas do jogador.
-        world.add_unit(Side::Player, UnitKind::Destroyer, (-3.0, -1.0));
-        world.add_unit(Side::Player, UnitKind::Frigate, (2.0, -2.0));
-        // Inimigos confirmados (laranja).
-        world.add_unit(Side::Enemy, UnitKind::Carrier, (6.0, 2.0));
-        world.add_unit(Side::Enemy, UnitKind::Destroyer, (4.0, 3.0));
-        // Contacto incerto (amarelo).
-        world.add_unit(Side::Enemy, UnitKind::Frigate, (1.0, -4.0));
-
-        Self { world }
+        Self
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, time: f32) {
+    pub fn ui(&mut self, ui: &mut egui::Ui, world: &World, time: f32) {
         let size = ui.available_size();
         let painter = ui.painter();
 
@@ -50,7 +33,7 @@ impl BattleScreen {
         self.paint_isometric_grid(painter, center, size);
 
         // --- Anéis de alcance de cada unidade ---
-        for unit in &self.world.units {
+        for unit in &world.units {
             let screen_pos = Iso::to_screen(unit.pos.0, unit.pos.1, center);
             let range = match unit.kind {
                 UnitKind::Carrier => 150.0,
@@ -75,7 +58,7 @@ impl BattleScreen {
         }
 
         // --- Unidades (navios/aviões como ícones vetoriais) ---
-        for unit in &self.world.units {
+        for unit in &world.units {
             let screen_pos = Iso::to_screen(unit.pos.0, unit.pos.1, center);
             self.paint_unit(painter, screen_pos, unit, time);
         }
@@ -84,7 +67,7 @@ impl BattleScreen {
         self.paint_radar_sweep(painter, center, size, time);
 
         // --- Painel lateral esquerdo (informações) com cantos chanfrados ---
-        self.paint_side_panel(painter, size);
+        self.paint_side_panel(painter, size, world);
 
         // --- Legenda de cores no canto inferior esquerdo ---
         self.paint_legend(painter, size);
@@ -208,7 +191,7 @@ impl BattleScreen {
     }
 
     /// Painel lateral esquerdo com cantos chanfrados.
-    fn paint_side_panel(&self, painter: &egui::Painter, size: egui::Vec2) {
+    fn paint_side_panel(&self, painter: &egui::Painter, size: egui::Vec2, world: &World) {
         let panel_width = 260.0;
         let panel_rect = Rect::from_min_size(Pos2::new(20.0, 20.0), Vec2::new(panel_width, size.y - 40.0));
 
@@ -231,9 +214,18 @@ impl BattleScreen {
             Theme::ALLIED,
         );
 
+        // Contador de unidades.
+        painter.text(
+            Pos2::new(panel_rect.left() + 20.0, panel_rect.top() + 52.0),
+            Align2::LEFT_TOP,
+            format!("Unidades: {}", world.unit_count()),
+            FontId::monospace(11.0),
+            Theme::TEXT_MUTED,
+        );
+
         // Lista de unidades.
-        let mut y = panel_rect.top() + 60.0;
-        for unit in &self.world.units {
+        let mut y = panel_rect.top() + 74.0;
+        for unit in &world.units {
             let color = match (unit.side, unit.state) {
                 (Side::Player, _) => Theme::ALLIED,
                 (Side::Enemy, ContactState::Confirmed) => Theme::ENEMY,

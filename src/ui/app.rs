@@ -1,7 +1,8 @@
-/// Gestão de ecrãs da aplicação.
+/// Gestão de ecrãs da aplicação e ligação ao mundo headless.
 
-use crate::ui::screen_start::StartScreen;
+use crate::ui::screen_start::{StartScreen, StartAction};
 use crate::ui::screen_battle::BattleScreen;
+use crate::game::world::World;
 
 #[derive(Default)]
 pub enum Screen {
@@ -14,7 +15,8 @@ pub struct App {
     screen: Screen,
     start: StartScreen,
     battle: BattleScreen,
-    /// Tempo acumulado em segundos (para animações: varrimento de radar, pulsos, etc.).
+    world: World,
+    /// Tempo acumulado em segundos (para animações).
     time: f32,
 }
 
@@ -24,6 +26,7 @@ impl Default for App {
             screen: Screen::Start,
             start: StartScreen,
             battle: BattleScreen::new(),
+            world: World::new(),
             time: 0.0,
         }
     }
@@ -39,8 +42,25 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             match self.screen {
-                Screen::Start => self.start.ui(ui),
-                Screen::Battle => self.battle.ui(ui, self.time),
+                Screen::Start => {
+                    match self.start.ui(ui) {
+                        StartAction::StartScenario => {
+                            // Inicia o mundo com unidades de exemplo e muda para o ecrã de batalha.
+                            self.world = World::default_scenario();
+                            self.screen = Screen::Battle;
+                        }
+                        StartAction::LoadGame => {
+                            // TODO: carregar partida guardada.
+                        }
+                        StartAction::Quit => {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        StartAction::None => {}
+                    }
+                }
+                Screen::Battle => {
+                    self.battle.ui(ui, &self.world, self.time);
+                }
             }
         });
     }
