@@ -54,6 +54,65 @@ impl World {
     pub fn unit_count(&self) -> usize {
         self.units.len()
     }
+
+    /// Obter uma referência mutável a uma unidade pelo ID.
+    pub fn get_unit_mut(&mut self, id: u64) -> Option<&mut Unit> {
+        self.units.iter_mut().find(|u| u.id == id)
+    }
+
+    /// Obter uma referência imutável a uma unidade pelo ID.
+    pub fn get_unit(&self, id: u64) -> Option<&Unit> {
+        self.units.iter().find(|u| u.id == id)
+    }
+
+    /// Encontrar o porta-aviões do jogador (se existir).
+    pub fn player_carrier(&self) -> Option<&Unit> {
+        self.player_units()
+            .iter()
+            .find(|u| u.kind == UnitKind::Carrier)
+            .copied()
+    }
+
+    /// Encontrar a unidade do jogador mais próxima de uma posição.
+    pub fn nearest_player_unit(&self, pos: (f32, f32)) -> Option<&Unit> {
+        self.player_units()
+            .iter()
+            .min_by_key(|u| {
+                let dx = u.pos.0 - pos.0;
+                let dy = u.pos.1 - pos.1;
+                ((dx * dx + dy * dy) * 1000.0) as i64
+            })
+            .copied()
+    }
+
+    /// Aplicar dano a uma unidade. Retorna true se a unidade foi destruída.
+    pub fn apply_damage(&mut self, id: u64, amount: f32) -> bool {
+        if let Some(unit) = self.get_unit_mut(id) {
+            unit.hp -= amount;
+            unit.hp = unit.hp.max(0.0);
+            return unit.hp <= 0.0;
+        }
+        false
+    }
+
+    /// Remover unidades destruídas (hp <= 0).
+    pub fn remove_destroyed_units(&mut self) {
+        self.units.retain(|u| u.hp > 0.0);
+    }
+
+    /// Verificar se o jogador perdeu o porta-aviões.
+    pub fn player_carrier_destroyed(&self) -> bool {
+        self.player_units()
+            .iter()
+            .any(|u| u.kind == UnitKind::Carrier && u.hp <= 0.0)
+    }
+
+    /// Verificar se o inimigo perdeu o porta-aviões.
+    pub fn enemy_carrier_destroyed(&self) -> bool {
+        self.enemy_units()
+            .iter()
+            .any(|u| u.kind == UnitKind::Carrier && u.hp <= 0.0)
+    }
 }
 
 impl Default for World {

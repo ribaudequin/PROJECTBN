@@ -1,5 +1,6 @@
 /// Gestão de ecrãs da aplicação e ligação ao mundo headless.
 
+use crate::ai::behavior::Ai;
 use crate::ui::screen_start::{StartScreen, StartAction};
 use crate::ui::screen_battle::BattleScreen;
 use crate::game::world::World;
@@ -15,6 +16,7 @@ pub struct App {
     screen: Screen,
     start: StartScreen,
     battle: BattleScreen,
+    ai: Ai,
     world: World,
     /// Tempo acumulado em segundos (para animações).
     time: f32,
@@ -26,6 +28,7 @@ impl Default for App {
             screen: Screen::Start,
             start: StartScreen,
             battle: BattleScreen::new(),
+            ai: Ai::new(),
             world: World::new(),
             time: 0.0,
         }
@@ -47,6 +50,7 @@ impl eframe::App for App {
                         StartAction::StartScenario => {
                             // Inicia o mundo com unidades de exemplo e muda para o ecrã de batalha.
                             self.world = World::default_scenario();
+                            self.ai = Ai::new();
                             self.screen = Screen::Battle;
                         }
                         StartAction::LoadGame => {
@@ -59,6 +63,8 @@ impl eframe::App for App {
                     }
                 }
                 Screen::Battle => {
+                    // Atualizar a IA adversária antes de renderizar.
+                    self.ai.update(&mut self.world, ctx.input(|i| i.unstable_dt).max(0.0));
                     self.battle.ui(ui, &self.world, self.time);
                 }
             }

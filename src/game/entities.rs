@@ -33,10 +33,22 @@ pub struct Unit {
     pub heading: f32,
     pub hp: f32,
     pub max_hp: f32,
+    /// ID da unidade que esta unidade está a atacar (se houver).
+    pub target_id: Option<u64>,
+    /// Alcance de ataque em unidades de mundo.
+    pub attack_range: f32,
+    /// Velocidade de movimento em unidades de mundo por segundo.
+    pub speed: f32,
 }
 
 impl Unit {
     pub fn new(id: u64, side: Side, kind: UnitKind, pos: (f32, f32)) -> Self {
+        let (attack_range, speed) = match kind {
+            UnitKind::Carrier => (8.0, 1.0),
+            UnitKind::Destroyer => (6.0, 2.0),
+            UnitKind::Frigate => (5.0, 2.5),
+            UnitKind::Aircraft => (4.0, 5.0),
+        };
         Self {
             id,
             side,
@@ -46,6 +58,9 @@ impl Unit {
             heading: 0.0,
             hp: 100.0,
             max_hp: 100.0,
+            target_id: None,
+            attack_range,
+            speed,
         }
     }
 }
