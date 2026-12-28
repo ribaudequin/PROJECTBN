@@ -9,24 +9,107 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Linux x86_64 -> .zip
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            artifact-name: operacao-mare-alta-linux-x86_64
-          # Windows x86_64 -> .zip portátil (.exe)
-          - os: windows-latest
-            target: x86_64-pc-windows-gnu
-            artifact-name: operacao-mare-alta-windows-x86_64
-          # macOS arm64 -> .zip
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact-name: operacao-mare-alta-macos-arm64
+  build-linux:
+    runs-on: ubuntu-latest
+    target: x86_64-unknown-linux-gnu
+    artifact-name: operacao-mare-alta-linux-x86_64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar toolchain Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          target: ${{ matrix.target }}
+          override: true
+
+      - name: Cache dependências Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Build release (--target ${{ matrix.target }})
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Instalar ferramentas AppImage
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y fuse libfuse2
+          wget -c "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool
+          chmod +x appimagetool
+
+      - name: Criar AppDir para AppImage
+        shell: bash
+        run: |
+          APP_DIR="AppDir"
+          BIN="operacao-mare-alta"
+          rm -rf "$APP_DIR"
+          mkdir -p "$APP_DIR/usr/bin"
+          mkdir -p "$APP_DIR/usr/share/applications"
+          mkdir -p "$APP_DIR/usr/share/icons/hicolor/256x256/apps"
+          cp "target/${{ matrix.target }}/release/$BIN" "$APP_DIR/usr/bin/"
+
+          # .desktop
+          cat > "$APP_DIR/usr/share/applications/operacao-mare-alta.desktop" <<EOF
+          [Desktop Entry]
+          Name=Operação Maré Alta
+          Exec=operacao-mare-alta
+          Icon=operacao-mare-alta
+          Type=Application
+          Categories=Game;StrategyGame;
+          EOF
+
+          # Ícone placeholder (1x1 PNG para validar o AppDir)
+          printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDAT\x08\xd7c\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xdc\xccY\xe7\x00\x00\x00\x00IEND\xaeB`\x82' > "$APP_DIR/usr/share/icons/hicolor/256x256/apps/operacao-mare-alta.png"
+
+          # AppRun
+          cat > "$APP_DIR/AppRun" <<'EOF'
+          #!/bin/sh
+          exec "$(dirname "$0")/usr/bin/operacao-mare-alta" "$@"
+          EOF
+          chmod +x "$APP_DIR/AppRun"
+
+      - name: Gerar AppImage
+        shell: bash
+        run: |
+          export ARCH=x86_64
+          ./appimagetool AppDir "dist/operacao-mare-alta-linux-x86_64.AppImage"
+
+      - name: Gerar .deb
+        shell: bash
+        run: |
+          sudo apt-get install -y dpkg-dev
+          DEB_DIR="deb_build/DEBIAN"
+          mkdir -p "$DEB_DIR"
+          mkdir -p deb_build/usr/bin
+          cp target/${{ matrix.target }}/release/operacao-mare-alta deb_build/usr/bin/
+
+          cat > "$DEB_DIR/control" <<EOF
+          Package: operacao-mare-alta
+          Version: 0.1.5
+          Section: games
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Marcelo Salvador <marcelo@projetosbn.pt>
+          Description: Protótipo de estratégia naval — Operação Maré Alta
+          EOF
+
+          dpkg-deb --build deb_build "dist/operacao-mare-alta-linux-x86_64.deb"
+
+      - name: Fazer upload dos pacotes Linux
+        uses: softprops/action-gh-release@v1
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            dist/operacao-mare-alta-linux-x86_64.AppImage
+            dist/operacao-mare-alta-linux-x86_64.deb
+          fail_on_unmatched_files: false
+          generate_release_notes: true
+
+  build-windows:
+    runs-on: windows-latest
+    target: x86_64-pc-windows-gnu
+    artifact-name: operacao-mare-alta-windows-x86_64
 
     steps:
       - uses: actions/checkout@v4
@@ -50,16 +133,48 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          BIN_NAME="operacao-mare-alta"
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            cp target/${{ matrix.target }}/release/${BIN_NAME}.exe dist/
-            cd dist && zip ../${{ matrix.artifact-name }}.zip ${BIN_NAME}.exe && cd ..
-          else
-            cp target/${{ matrix.target }}/release/${BIN_NAME} dist/
-            cd dist && zip ../${{ matrix.artifact-name }}.zip ${BIN_NAME} && cd ..
-          fi
+          cp target/${{ matrix.target }}/release/operacao-mare-alta.exe dist/
+          cd dist && zip ../${{ matrix.artifact-name }}.zip operacao-mare-alta.exe && cd ..
 
-      - name: Criar release GitHub e fazer upload do .zip
+      - name: Fazer upload do pacote Windows
+        uses: softprops/action-gh-release@v1
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: ${{ matrix.artifact-name }}.zip
+          fail_on_unmatched_files: false
+          generate_release_notes: true
+
+  build-macos:
+    runs-on: macos-latest
+    target: aarch64-apple-darwin
+    artifact-name: operacao-mare-alta-macos-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar toolchain Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          target: ${{ matrix.target }}
+          override: true
+
+      - name: Cache dependências Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Build release (--target ${{ matrix.target }})
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Criar pacote .zip
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/operacao-mare-alta dist/
+          cd dist && zip ../${{ matrix.artifact-name }}.zip operacao-mare-alta && cd ..
+
+      - name: Fazer upload do pacote macOS
         uses: softprops/action-gh-release@v1
         if: startsWith(github.ref, 'refs/tags/')
         with:
