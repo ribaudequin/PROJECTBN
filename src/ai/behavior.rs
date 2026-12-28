@@ -47,8 +47,11 @@ impl Ai {
             self.update_unit(world, unit_id, dt);
         }
 
-        // Remover unidades destruídas.
+        // Remover unidades destruídas (cria explosões).
         world.remove_destroyed_units();
+
+        // Atualizar efeitos visuais (explosões, rastro, dano flash).
+        world.update_effects(dt);
     }
 
     fn spawn_aircraft(&self, _world: &mut World) {

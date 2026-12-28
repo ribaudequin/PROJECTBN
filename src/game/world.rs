@@ -1,8 +1,9 @@
-use crate::game::entities::{Side, Unit, UnitKind};
+use crate::game::entities::{Explosion, Side, Unit, UnitKind};
 
 /// Estado do mundo de batalha (headless).
 pub struct World {
     pub units: Vec<Unit>,
+    pub explosions: Vec<Explosion>,
     pub next_id: u64,
 }
 
@@ -10,6 +11,7 @@ impl World {
     pub fn new() -> Self {
         Self {
             units: Vec::new(),
+            explosions: Vec::new(),
             next_id: 1,
         }
     }
@@ -103,14 +105,57 @@ impl World {
         if let Some(unit) = self.get_unit_mut(id) {
             unit.hp -= amount;
             unit.hp = unit.hp.max(0.0);
+            unit.damage_flash = 0.4; // efeito de piscar por 0.4s
             return unit.hp <= 0.0;
         }
         false
     }
 
-    /// Remover unidades destruídas (hp <= 0).
+    /// Remover unidades destruídas (hp <= 0), criando explosão para cada uma.
     pub fn remove_destroyed_units(&mut self) {
+        let destroyed: Vec<(f32, f32)> = self
+            .units
+            .iter()
+            .filter(|u| u.hp <= 0.0)
+            .map(|u| u.pos)
+            .collect();
+
+        for pos in destroyed {
+            self.explosions.push(Explosion::new(pos));
+        }
+
         self.units.retain(|u| u.hp > 0.0);
+    }
+
+    /// Atualizar explosões e rastro de movimento (chamado a cada frame).
+    pub fn update_effects(&mut self, dt: f32) {
+        // Atualizar explosões.
+        self.explosions.retain_mut(|e| {
+            e.age += dt;
+            e.age < e.duration
+        });
+
+        // Atualizar rastro de movimento das unidades vivas.
+        for unit in &mut self.units {
+            // Deslocar entradas do rastro.
+            for i in (1..unit.trail.len()).rev() {
+                unit.trail[i] = unit.trail[i - 1];
+            }
+            unit.trail[0] = unit.pos;
+            if unit.trail_len < unit.trail.len() {
+                unit.trail_len += 1;
+            }
+        }
+
+        // Atualizar temporizador de dano flash.
+        for unit in &mut self.units {
+            if unit.damage_flash > 0.0 {
+                unit.damage_flash -= dt;
+                if unit.damage_flash < 0.0 {
+                    unit.damage_flash = 0.0;
+                }
+            }
+        }
     }
 
     /// Verificar se o jogador perdeu o porta-aviões.
