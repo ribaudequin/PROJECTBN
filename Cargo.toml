@@ -5,7 +5,7 @@ edition = "2024"
 description = "Protótipo de estratégia naval — Operação Maré Alta"
 authors = ["Marcelo Salvador"]
 license = "MIT"
-repository = "https://github.com/PROJECTBN/operacao_mare_alta"
+repository = "https://github.com/ribaudequin/PROJECTBN"
 
 [[bin]]
 name = "operacao-mare-alta"
