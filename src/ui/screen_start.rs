@@ -1,115 +1,152 @@
-/// Ecrã de início: título, subtítulo, botões e radar decorativo.
+//! Start screen: title, subtitle, main menu buttons and the decorative radar
+//! with the carrier silhouette.
 
-use egui::{Color32, Pos2, Rect, Vec2, FontId, Align2, Stroke};
+use egui::{Align, Painter, Ui};
 
-use crate::ui::theme::Theme;
+use crate::ui::painter::{
+    self, Design, click_region, closed_polyline, ellipse_stroke, fill_polygon, fill_rect, line,
+    outline_rect, text_baseline, text_cap_center, text_cap_top,
+};
+use crate::ui::theme::{Theme, Weight};
 
-/// Ação solicitada pelo utilizador no ecrã de início.
+/// Action requested by the user on the start screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartAction {
     None,
     StartScenario,
-    LoadGame,
     Quit,
 }
 
-pub struct StartScreen;
+#[derive(Default)]
+pub struct StartScreen {
+    help_open: bool,
+}
 
 impl StartScreen {
-    pub fn ui(&mut self, ui: &mut egui::Ui) -> StartAction {
-        let size = ui.available_size();
-
-        // Duas colunas: conteúdo à esquerda, radar à direita.
-        ui.columns(2, |uis| {
-            let (l, r) = uis.split_at_mut(1);
-            let left = &mut l[0];
-            let right = &mut r[0];
-
-            let mut action = StartAction::None;
-
-            // Conteúdo da esquerda.
-            left.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                ui.add_space(size.y * 0.15);
-
-                ui.heading(egui::RichText::new("Operação Maré Alta")
-                    .color(Theme::ALLIED)
-                    .size(48.0)
-                    .strong());
-
-                ui.add_space(8.0);
-
-                ui.label(egui::RichText::new("Comando Naval — Época 20XX")
-                    .color(Theme::TEXT_MUTED)
-                    .size(20.0));
-
-                ui.add_space(40.0);
-
-                let btn_size = Vec2::new(220.0, 44.0);
-                if ui.add_sized(btn_size, egui::Button::new("Iniciar cenário")).clicked() {
-                    action = StartAction::StartScenario;
-                }
-                ui.add_space(12.0);
-                if ui.add_sized(btn_size, egui::Button::new("Carregar partida")).clicked() {
-                    action = StartAction::LoadGame;
-                }
-                ui.add_space(12.0);
-                if ui.add_sized(btn_size, egui::Button::new("Sair")).clicked() {
-                    action = StartAction::Quit;
-                }
-            });
-
-            // Radar decorativo à direita.
-            let radar_rect = right.min_rect();
-            self.paint_radar(right, radar_rect);
-
-            action
-        })
+    /// Opens the "Como jogar" overlay (used by the screenshot harness).
+    pub fn open_help(&mut self) {
+        self.help_open = true;
     }
 
-    fn paint_radar(&self, ui: &mut egui::Ui, rect: Rect) {
-        let painter = ui.painter();
-        let center = rect.center();
-        let radius = rect.width().min(rect.height()) * 0.35;
+    pub fn ui(&mut self, ui: &mut Ui) -> StartAction {
+        let d = Design::fit(ui.max_rect());
+        let painter = ui.painter().clone();
 
-        // Fundo do radar.
-        painter.circle_filled(center, radius, Theme::BG_DARK);
-        painter.circle(center, radius, Theme::BORDER, Stroke::new(1.5_f32, Theme::BORDER));
+        // Menu artwork is painted first so the help overlay sits above it.
+        self.paint_radar(&painter, &d);
+        self.paint_text(&painter, &d);
 
-        // Anéis concêntricos.
-        for r in [radius * 0.33, radius * 0.66] {
-            painter.circle(center, r, Theme::RANGE_RING, Stroke::new(1.0_f32, Theme::RANGE_RING));
+        if self.help_open {
+            self.paint_help(ui, &painter, &d);
+            return StartAction::None;
         }
 
-        // Linhas de referência (cruz).
-        painter.line_segment(
-            [Pos2::new(rect.left(), center.y), Pos2::new(rect.right(), center.y)],
-            Stroke::new(1.0_f32, Theme::GRID),
-        );
-        painter.line_segment(
-            [Pos2::new(center.x, rect.top()), Pos2::new(center.x, rect.bottom())],
-            Stroke::new(1.0_f32, Theme::GRID),
-        );
+        // Button art.
+        let b1_rect = (100.0, 350.0, 320.0, 58.0);
+        let b2_rect = (100.0, 424.0, 320.0, 58.0);
+        let b3_rect = (100.0, 498.0, 320.0, 58.0);
+        let b1 = click_region(ui, &d, b1_rect.0, b1_rect.1, b1_rect.2, b1_rect.3);
+        let b2 = click_region(ui, &d, b2_rect.0, b2_rect.1, b2_rect.2, b2_rect.3);
+        let b3 = click_region(ui, &d, b3_rect.0, b3_rect.1, b3_rect.2, b3_rect.3);
 
-        // Navio decorativo (triângulo como polígono convexo cheio).
-        let ship_pos = Pos2::new(center.x, center.y - radius * 0.5);
-        let ship_color = Color32::from_rgb(0, 220, 220);
-        painter.add(egui::Shape::convex_polygon(
-            vec![
-                ship_pos,
-                ship_pos + Vec2::new(-12.0, 24.0),
-                ship_pos + Vec2::new(12.0, 24.0),
-            ],
-            ship_color,
-            Stroke::new(0.0_f32, Color32::TRANSPARENT),
-        ));
-
-        // Legenda do radar.
-        painter.text(
-            Pos2::new(center.x, rect.bottom() - 30.0),
-            Align2::CENTER_CENTER,
-            "RADAR DECORATIVO",
-            FontId::default(),
-            Theme::TEXT_MUTED,
+        fill_rect(
+            &painter,
+            &d,
+            b1_rect.0,
+            b1_rect.1,
+            b1_rect.2,
+            b1_rect.3,
+            if b1.hovered { Theme::CYAN_LIGHT } else { Theme::CYAN },
         );
+        text_cap_center(&painter, &d, 124.0, 379.5, Align::Min, "Iniciar cenário", 20.2, Weight::Medium, Theme::INK);
+
+        for ((x, y, w, h), label, region) in [
+            (b2_rect, "Como jogar", &b2),
+            (b3_rect, "Sair", &b3),
+        ] {
+            fill_rect(&painter, &d, x, y, w, h, if region.hovered { Theme::PALE_HOVER } else { Theme::PALE });
+            outline_rect(&painter, &d, x, y, w, h, Theme::CYAN, 1.0);
+            text_cap_center(&painter, &d, x + 26.0, y + h * 0.5, Align::Min, label, 19.8, Weight::Medium, Theme::INK);
+        }
+
+        if b1.clicked {
+            StartAction::StartScenario
+        } else if b2.clicked {
+            self.help_open = true;
+            StartAction::None
+        } else if b3.clicked {
+            StartAction::Quit
+        } else {
+            StartAction::None
+        }
+    }
+
+    fn paint_text(&self, painter: &Painter, d: &Design) {
+        text_baseline(painter, d, 100.5, 218.5, Align::Min, "Operação Maré Alta", 56.74, Weight::SemiBold, Theme::PALE);
+        text_cap_top(painter, d, 100.5, 255.0, Align::Min, "Batalha naval em tempo real, 2000–2026", 19.4, Weight::Regular, Theme::MUTED);
+    }
+
+    fn paint_radar(&self, painter: &Painter, d: &Design) {
+        let (cx, cy) = (940.0, 400.0);
+        for (rx, ry) in [(300.0, 168.0), (200.0, 112.0), (100.0, 56.0)] {
+            ellipse_stroke(painter, d, cx, cy, rx, ry, Theme::BORDER, 1.0);
+        }
+        // Horizontal and vertical reference lines.
+        line(painter, d, 640.0, 400.0, 1240.0, 400.0, Theme::BORDER_DIM, 1.0);
+        line(painter, d, 940.0, 232.0, 940.0, 568.0, Theme::BORDER, 1.0);
+
+        // Carrier silhouette.
+        let ship = [
+            (869.5, 399.5),
+            (910.0, 369.5),
+            (1019.5, 339.5),
+            (1034.0, 349.5),
+            (980.0, 395.5),
+            (888.5, 418.0),
+        ];
+        fill_polygon(painter, d, &ship, Theme::SHIP_FILL);
+        closed_polyline(painter, d, &ship, Theme::CYAN, 2.0);
+    }
+
+    fn paint_help(&mut self, ui: &mut Ui, painter: &Painter, d: &Design) {
+        let scrim = click_region(ui, d, 0.0, 0.0, 1280.0, 800.0);
+        painter.rect_filled(ui.max_rect(), 0.0, painter::color_alpha(Theme::BG_DARK, 0.78));
+
+        let (x, y, w, h) = (340.0, 190.0, 600.0, 420.0);
+        fill_rect(painter, d, x, y, w, h, Theme::PANEL);
+        outline_rect(painter, d, x, y, w, h, Theme::BORDER, 1.5);
+
+        text_baseline(painter, d, x + 30.0, y + 48.0, Align::Min, "Como jogar", 25.0, Weight::SemiBold, Theme::PALE);
+        let lines = [
+            ("Objetivo", "Afundar o PA inimigo ou toda a frota de superfície."),
+            ("Seleção", "Clique numa unidade ou nos botões da barra lateral."),
+            ("Ordens", "Mover, atacar, patrulhar e regressar; Esc cancela."),
+            ("Aviação", "Falcão 1 e 2: patrulhar, atacar navios ou áreas."),
+            ("AWACS", "Sentinela: radar 9; só patrulha e regressa."),
+            ("Câmara", "Arraste para mover, roda para zoom, Home centra."),
+            ("Tempo", "Usa 0,5×, 1×, 2× ou 4× na barra superior."),
+        ];
+        let mut ly = y + 94.0;
+        for (head, body) in lines {
+            text_baseline(painter, d, x + 30.0, ly, Align::Min, head, 14.2, Weight::SemiBold, Theme::CYAN);
+            text_baseline(painter, d, x + 112.0, ly, Align::Min, body, 14.2, Weight::Regular, Theme::PALE);
+            ly += 33.0;
+        }
+
+        let close = click_region(ui, d, x + w - 170.0, y + h - 66.0, 140.0, 42.0);
+        fill_rect(
+            painter,
+            d,
+            x + w - 170.0,
+            y + h - 66.0,
+            140.0,
+            42.0,
+            if close.hovered { Theme::CYAN_LIGHT } else { Theme::CYAN },
+        );
+        text_cap_center(painter, d, x + w - 100.0, y + h - 45.0, Align::Center, "Fechar", 16.5, Weight::Medium, Theme::INK);
+
+        if close.clicked || (scrim.clicked && !close.hovered) {
+            self.help_open = false;
+        }
     }
 }

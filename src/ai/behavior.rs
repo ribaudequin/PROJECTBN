@@ -1,179 +1,79 @@
-use crate::game::entities::{ContactState, Side, UnitKind};
-use crate::game::world::World;
+//! Enemy CPU commander and the `Ai` driver.
+//!
+//! The commander is symmetric and deterministic: it only reads the public
+//! world queries (`contacts`, `detected_enemy_ships`, fleet state) and only
+//! changes the world through `World::issue(side, Command)`. It runs on a
+//! fixed 0.5 s decision interval.
 
-/// Comportamento da IA adversária (headless).
+use crate::game::entities::{
+    AirOrder, ContactLevel, ContactState, ShipId, ShipKind, Side, SquadronId, SquadronKind,
+    SquadronState,
+};
+use crate::game::objectives::{GameResult, Objectives};
+use crate::game::step::step;
+use crate::game::world::{
+    Command, ContactView, ENEMY_START, FleetOrder, PLAYER_START, World,
+};
+
+const STEP: f32 = 1.0 / 60.0;
+/// Seconds between commander decisions.
+pub const DECISION_INTERVAL: f32 = 0.5;
+/// How far ahead of the fleet the AWACS patrols.
+const AWACS_LEAD: f32 = 4.5;
+
+/// Simulation driver: advances the world in fixed 1/60 s sub-steps and lets
+/// the commander of `side` issue orders every 0.5 s.
 pub struct Ai {
-    /// Temporizador para spawn periódico de aviões inimigos (segundos).
-    aircraft_spawn_timer: f32,
-    /// Intervalo entre spawns de aviões (segundos).
-    aircraft_spawn_interval: f32,
-    /// Contador para gerar posições de spawn variadas (sem RNG no headless).
-    spawn_counter: u32,
+    side: Side,
+    decision_timer: f32,
 }
 
 impl Ai {
+    /// Enemy AI (commands [`Side::Enemy`]).
     pub fn new() -> Self {
         Self {
-            aircraft_spawn_timer: 0.0,
-            aircraft_spawn_interval: 8.0, // spawn um avião a cada 8 segundos
-            spawn_counter: 0,
+            side: Side::Enemy,
+            decision_timer: 0.0,
         }
     }
 
-    /// Atualiza todas as unidades inimigas para um frame de jogo.
-    ///
-    /// `dt` é o tempo decorrido em segundos desde a última atualização.
+    /// AI for an arbitrary side (used for mirrored CPU-vs-CPU runs).
+    #[allow(dead_code)]
+    pub fn for_side(side: Side) -> Self {
+        Self {
+            side,
+            decision_timer: 0.0,
+        }
+    }
+
+    /// Advances the simulation by `dt` real seconds (already scaled by the
+    /// selected game speed). Runs commander decisions, simulation sub-steps
+    /// and cosmetic effects.
     pub fn update(&mut self, world: &mut World, dt: f32) {
-        // --- Spawn periódico de aviões inimigos ---
-        self.aircraft_spawn_timer += dt;
-        if self.aircraft_spawn_timer >= self.aircraft_spawn_interval {
-            self.aircraft_spawn_timer = 0.0;
-            // Limitar número de aviões inimigos simultâneos (máximo 4).
-            let aircraft_count = world.count_units_of_kind(Side::Enemy, UnitKind::Aircraft);
-            if aircraft_count < 4 {
-                self.do_spawn_aircraft(world);
+        if dt <= 0.0 {
+            return;
+        }
+        let dt = dt.min(0.5);
+        let objectives = Objectives::default_scenario();
+        if objectives.check_result(world) != GameResult::Ongoing {
+            world.update_effects(dt);
+            return;
+        }
+        let mut remaining = dt;
+        while remaining > 1e-6 {
+            let sub = remaining.min(STEP);
+            self.decision_timer -= sub;
+            if self.decision_timer <= 0.0 {
+                self.decision_timer += DECISION_INTERVAL;
+                commander_decide(world, self.side);
+            }
+            step(world, sub);
+            remaining -= sub;
+            if objectives.check_result(world) != GameResult::Ongoing {
+                break;
             }
         }
-
-        // --- Atualizar unidades inimigas existentes ---
-        let enemy_units: Vec<u64> = world
-            .enemy_units()
-            .iter()
-            .filter(|u| u.hp > 0.0)
-            .map(|u| u.id)
-            .collect();
-
-        for unit_id in enemy_units {
-            self.update_unit(world, unit_id, dt);
-        }
-
-        // Remover unidades destruídas (cria explosões).
-        world.remove_destroyed_units();
-
-        // Atualizar efeitos visuais (explosões, rastro, dano flash).
         world.update_effects(dt);
-    }
-
-    fn spawn_aircraft(&self, _world: &mut World) {
-        // Nota: o spawn é feito no update() acima para ter acesso mutável ao world.
-        // Este método é um placeholder para futura expansão.
-        let _ = _world;
-    }
-
-    /// Executa o spawn real de um avião (chamado com acesso mutável ao world).
-    fn do_spawn_aircraft(&mut self, world: &mut World) {
-        self.spawn_counter += 1;
-        // Posição de spawn variada baseado no contador (sem RNG).
-        let angle = (self.spawn_counter as f32) * 2.3;
-        let radius = 12.0;
-        let pos = (
-            angle.cos() * radius,
-            angle.sin() * radius,
-        );
-        world.spawn_unit(Side::Enemy, UnitKind::Aircraft, pos);
-    }
-
-    fn update_unit(&self, world: &mut World, unit_id: u64, dt: f32) {
-        // Obter referência à unidade inimiga.
-        let (unit_pos, unit_kind, unit_range, unit_speed, current_target) = {
-            let unit = match world.get_unit(unit_id) {
-                Some(u) => u,
-                None => return,
-            };
-            (
-                unit.pos,
-                unit.kind,
-                unit.attack_range,
-                unit.speed,
-                unit.target_id,
-            )
-        };
-
-        // Se não tem alvo ou o alvo foi destruído, encontrar um novo.
-        let target_id = match current_target {
-            Some(id) if world.get_unit(id).map_or(true, |u| u.hp <= 0.0) => None,
-            Some(id) => Some(id),
-            None => None,
-        };
-
-        let target_id = match target_id {
-            Some(id) => id,
-            None => {
-                // Prioridade: porta-aviões do jogador. Senão, a unidade do jogador mais próxima.
-                if let Some(carrier) = world.player_carrier() {
-                    carrier.id
-                } else if let Some(nearest) = world.nearest_player_unit(unit_pos) {
-                    nearest.id
-                } else {
-                    // Não há alvos disponíveis.
-                    return;
-                }
-            }
-        };
-
-        // Obter posição do alvo.
-        let target_pos = match world.get_unit(target_id) {
-            Some(u) => u.pos,
-            None => return,
-        };
-
-        // Calcular direção e distância até ao alvo.
-        let dx = target_pos.0 - unit_pos.0;
-        let dy = target_pos.1 - unit_pos.1;
-        let dist = (dx * dx + dy * dy).sqrt();
-
-        // Atualizar rumo da unidade.
-        let heading = dy.atan2(dx).to_degrees();
-
-        // Se dentro do alcance de ataque, aplicar dano.
-        if dist <= unit_range {
-            if let Some(target_unit) = world.get_unit(target_id) {
-                let _ = target_unit;
-            }
-            // Dano baseado no tipo de unidade.
-            let damage = match unit_kind {
-                UnitKind::Carrier => 15.0,
-                UnitKind::Destroyer => 10.0,
-                UnitKind::Frigate => 8.0,
-                UnitKind::Aircraft => 5.0,
-            } * dt;
-
-            world.apply_damage(target_id, damage);
-
-            // Se o alvo for do jogador e era incerto, tornar-se confirmado.
-            if let Some(t) = world.get_unit(target_id) {
-                if t.side == Side::Player && t.state == ContactState::Uncertain {
-                    if let Some(tu) = world.get_unit_mut(target_id) {
-                        tu.state = ContactState::Confirmed;
-                    }
-                }
-            }
-        } else {
-            // Mover em direção ao alvo.
-            let move_dist = unit_speed * dt;
-            let step = move_dist.min(dist);
-            let new_pos = (
-                unit_pos.0 + (dx / dist) * step,
-                unit_pos.1 + (dy / dist) * step,
-            );
-
-            if let Some(unit) = world.get_unit_mut(unit_id) {
-                unit.pos = new_pos;
-                unit.heading = heading;
-                unit.target_id = Some(target_id);
-
-                // Se o alvo for do jogador e a unidade estiver perto, tornar-se confirmado.
-                if let Some(target) = world.get_unit(target_id) {
-                    if target.side == Side::Player && target.state == ContactState::Uncertain {
-                        if dist <= unit_range * 2.0 {
-                            if let Some(tu) = world.get_unit_mut(target_id) {
-                                tu.state = ContactState::Confirmed;
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -181,4 +81,194 @@ impl Default for Ai {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// One commander decision for `side`. Safe to call for either side.
+pub fn commander_decide(world: &mut World, side: Side) {
+    let Some(anchor) = world.fleet_anchor(side) else {
+        return;
+    };
+    let opponent_home = match side {
+        Side::Player => ENEMY_START,
+        Side::Enemy => PLAYER_START,
+    };
+    let detected = world.detected_enemy_ships(side);
+    let contacts = world.contacts(side);
+    let carrier_alive = world.alive_carrier(side).is_some();
+
+    // 1. AWACS: launch on patrol ahead of the fleet; relaunch after recovery.
+    if carrier_alive {
+        let awacs = world
+            .squadrons
+            .iter()
+            .find(|s| s.side == side && s.kind == SquadronKind::Awacs && s.is_alive())
+            .map(|s| (s.id, s.state));
+        if let Some((id, SquadronState::Hangar { ready_in })) = awacs {
+            if ready_in <= 0.0 {
+                let point = awacs_patrol_point(anchor, &detected, &contacts, opponent_home);
+                let _ = world.issue(
+                    side,
+                    Command::SquadronOrder {
+                        squadron: id,
+                        order: AirOrder::Patrol { pos: point },
+                    },
+                );
+            }
+        }
+    }
+
+    // 2. Fleet: attack a confirmed target (carrier preferred); otherwise
+    // advance on the last known contact or the opponent's starting area.
+    let confirmed: Vec<(ShipId, (f32, f32))> = detected
+        .iter()
+        .filter(|(_, level, _)| *level == ContactLevel::Confirmed)
+        .map(|(id, _, pos)| (*id, *pos))
+        .collect();
+    let fleet_target = pick_ship_target(world, anchor, &confirmed, true);
+    if let Some(target) = fleet_target {
+        if world.fleets[side.index()].order != (FleetOrder::Attack { target }) {
+            let _ = world.issue(side, Command::FleetAttack { target });
+        }
+    } else {
+        let dest = detected
+            .first()
+            .map(|(_, _, pos)| *pos)
+            .or_else(|| contacts.iter().find(|c| c.ghost).map(|c| c.pos))
+            .unwrap_or(opponent_home);
+        if world.fleets[side.index()].order != (FleetOrder::Move { dest }) {
+            let _ = world.issue(side, Command::FleetMove { dest });
+        }
+    }
+
+    // 3. Strike squadrons: concentrated wave on detected ships (carrier
+    // preferred when confirmed). Rearmed squadrons relaunch automatically.
+    let strike_target = pick_strike_target(world, anchor, &detected);
+    let strikes: Vec<(SquadronId, SquadronState, AirOrder)> = world
+        .squadrons
+        .iter()
+        .filter(|s| s.side == side && s.kind == SquadronKind::Strike && s.is_alive())
+        .map(|s| (s.id, s.state, s.order))
+        .collect();
+    for (id, state, order) in strikes {
+        match state {
+            SquadronState::Hangar { ready_in } if ready_in <= 0.0 => {
+                if carrier_alive {
+                    if let Some(target) = strike_target {
+                        let _ = world.issue(
+                            side,
+                            Command::SquadronOrder {
+                                squadron: id,
+                                order: AirOrder::AttackShip { target },
+                            },
+                        );
+                    }
+                }
+            }
+            SquadronState::Airborne => {
+                let Some(target) = strike_target else {
+                    continue;
+                };
+                let keep = match order {
+                    AirOrder::Return => true,
+                    AirOrder::AttackShip { target: current } => {
+                        current == target && world.is_detected(side, current)
+                    }
+                    _ => false,
+                };
+                if !keep && order != AirOrder::Return {
+                    let _ = world.issue(
+                        side,
+                        Command::SquadronOrder {
+                            squadron: id,
+                            order: AirOrder::AttackShip { target },
+                        },
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Patrol point for the AWACS: `AWACS_LEAD` units ahead of the fleet toward
+/// the nearest known contact, or toward the opponent's home area.
+fn awacs_patrol_point(
+    anchor: (f32, f32),
+    detected: &[(ShipId, ContactLevel, (f32, f32))],
+    contacts: &[ContactView],
+    opponent_home: (f32, f32),
+) -> (f32, f32) {
+    let goal = detected
+        .first()
+        .map(|(_, _, pos)| *pos)
+        .or_else(|| contacts.first().map(|c| c.pos))
+        .unwrap_or(opponent_home);
+    let dx = goal.0 - anchor.0;
+    let dy = goal.1 - anchor.1;
+    let d = (dx * dx + dy * dy).sqrt();
+    if d <= AWACS_LEAD {
+        return goal;
+    }
+    (
+        anchor.0 + dx / d * AWACS_LEAD,
+        anchor.1 + dy / d * AWACS_LEAD,
+    )
+}
+
+/// Picks a target from `candidates`: the enemy carrier when `prefer_carrier`
+/// (confirmed contacts only), else the candidate nearest to `anchor`.
+fn pick_ship_target(
+    world: &World,
+    anchor: (f32, f32),
+    candidates: &[(ShipId, (f32, f32))],
+    prefer_carrier: bool,
+) -> Option<ShipId> {
+    if prefer_carrier {
+        for &(id, _) in candidates {
+            if world
+                .ship(id)
+                .map_or(false, |s| s.is_alive() && s.kind == ShipKind::Carrier)
+            {
+                return Some(id);
+            }
+        }
+    }
+    let mut best: Option<(f32, ShipId)> = None;
+    for &(id, _) in candidates {
+        let Some(ship) = world.ship(id) else {
+            continue;
+        };
+        if !ship.is_alive() {
+            continue;
+        }
+        let dx = ship.pos.0 - anchor.0;
+        let dy = ship.pos.1 - anchor.1;
+        let d = dx * dx + dy * dy;
+        if best.map_or(true, |b| (d, id.0) < (b.0, b.1.0)) {
+            best = Some((d, id));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Strike target: a confirmed carrier if known, else the nearest confirmed
+/// ship, else the nearest live (possibly uncertain) contact.
+fn pick_strike_target(
+    world: &World,
+    anchor: (f32, f32),
+    detected: &[(ShipId, ContactLevel, (f32, f32))],
+) -> Option<ShipId> {
+    let confirmed: Vec<(ShipId, (f32, f32))> = detected
+        .iter()
+        .filter(|(_, level, _)| *level == ContactState::Confirmed)
+        .map(|(id, _, pos)| (*id, *pos))
+        .collect();
+    if let Some(target) = pick_ship_target(world, anchor, &confirmed, true) {
+        return Some(target);
+    }
+    let all: Vec<(ShipId, (f32, f32))> = detected
+        .iter()
+        .map(|(id, _, pos)| (*id, *pos))
+        .collect();
+    pick_ship_target(world, anchor, &all, false)
 }
