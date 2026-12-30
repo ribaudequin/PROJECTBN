@@ -6,6 +6,7 @@ TODO.md
 PLANO.md
 AGENTS.md
 PLAN-*.md
+MEMORY/
 
 # Snapshot backups de memória
 MEMORY/snapshots/
@@ -15,3 +16,4 @@ AppDir/
 appimagetool
 *.AppImage
 *.deb
+SUMMARY.md
